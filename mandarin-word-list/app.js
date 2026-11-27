@@ -2842,9 +2842,11 @@
   var quizTriviaListEl = document.getElementById("quiz-trivia-list");
   var quizSourceBtns = document.querySelectorAll("[data-quiz-source]");
   var quizPromptBtns = document.querySelectorAll("[data-quiz-prompt]");
+  var quizDateBtns = document.querySelectorAll("[data-quiz-date]");
 
   var quizSource = "words"; // "words" | "phrases" | "both"
   var quizPromptSetting = "hanzi"; // "hanzi" | "meaning" | "random"
+  var quizDateFilter = "all"; // "1" | "3" | "7" | "30" | "90" | "all" (days since added)
   var quizBag = []; // shuffled {type, id} refs for the current pass
   var quizBagIndex = -1; // index of the currently-drawn card within quizBag
   var quizHistory = []; // sequence of cards shown this pass: {ref, side}
@@ -2854,15 +2856,37 @@
   var quizCurrentSide = "hanzi"; // resolved prompt side for the current card
   var quizRevealed = false;
 
+  // Null means "all time" (no cutoff); otherwise the earliest createdAt
+  // still included, as of the moment this is called.
+  function quizDateCutoff() {
+    if (quizDateFilter === "all") return null;
+    var cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - Number(quizDateFilter));
+    return cutoff;
+  }
+
   function getQuizPool() {
     var pool = [];
+    var cutoff = quizDateCutoff();
+    function withinDateFilter(item) {
+      return !cutoff || new Date(item.createdAt) >= cutoff;
+    }
     if (quizSource === "words" || quizSource === "both") {
-      entries.forEach(function (w) { pool.push({ type: "word", id: w.id }); });
+      entries.forEach(function (w) { if (withinDateFilter(w)) pool.push({ type: "word", id: w.id }); });
     }
     if (quizSource === "phrases" || quizSource === "both") {
-      phrases.forEach(function (p) { pool.push({ type: "phrase", id: p.id }); });
+      phrases.forEach(function (p) { if (withinDateFilter(p)) pool.push({ type: "phrase", id: p.id }); });
     }
     return pool;
+  }
+
+  // Whether the *unfiltered* source pool (ignoring the date filter) has
+  // anything at all -- used to tell "nothing saved yet" apart from "nothing
+  // saved recently enough" in the empty-state message.
+  function quizSourceHasAnyEntries() {
+    if (quizSource === "words") return entries.length > 0;
+    if (quizSource === "phrases") return phrases.length > 0;
+    return entries.length > 0 || phrases.length > 0;
   }
 
   function resolveQuizItem(ref) {
@@ -2998,6 +3022,9 @@
 
   function renderQuizCard() {
     if (!getQuizPool().length) {
+      quizEmptyEl.textContent = (quizDateFilter !== "all" && quizSourceHasAnyEntries())
+        ? "Nothing added in that timeframe yet -- try a wider range, or All time."
+        : "Add some words or phrases first to quiz yourself.";
       quizEmptyEl.hidden = false;
       quizCardEl.hidden = true;
       quizProgressEl.textContent = "";
@@ -3062,6 +3089,17 @@
     btn.addEventListener("click", function () {
       quizSource = btn.dataset.quizSource;
       quizSourceBtns.forEach(function (b) { b.classList.toggle("is-active", b === btn); });
+      quizBag = [];
+      quizBagIndex = -1;
+      startNewQuizCard();
+      renderQuizCard();
+    });
+  });
+
+  quizDateBtns.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      quizDateFilter = btn.dataset.quizDate;
+      quizDateBtns.forEach(function (b) { b.classList.toggle("is-active", b === btn); });
       quizBag = [];
       quizBagIndex = -1;
       startNewQuizCard();
